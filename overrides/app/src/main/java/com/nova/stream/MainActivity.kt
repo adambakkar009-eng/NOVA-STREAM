@@ -67,6 +67,7 @@ private fun NovaApp() {
     var query by rememberSaveable { mutableStateOf("") }
     var activeUrl by rememberSaveable { mutableStateOf("") }
     var activeTitle by rememberSaveable { mutableStateOf("") }
+    var activeInput by rememberSaveable { mutableStateOf("") }
     var playerChatMode by rememberSaveable { mutableStateOf(false) }
     var fullScreen by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
@@ -91,6 +92,7 @@ private fun NovaApp() {
     fun play(input: String, title: String) {
         activeUrl = makePlayerUrl(platform, input)
         activeTitle = title.ifBlank { platform.label }
+        activeInput = input
         playerChatMode = false
         fullScreen = false
         recent.removeAll { it.second == input }
@@ -115,6 +117,7 @@ private fun NovaApp() {
                     url = if (page == "player" && playerChatMode) makeChatUrl(platform, activeUrl) else activeUrl,
                     modifier = Modifier.fillMaxSize(),
                     onOpenResult = if (page == "browser") { tapped ->
+                        activeInput = tapped
                         activeUrl = makePlayerUrl(platform, tapped)
                         activeTitle = "مشاهدة • " + platform.label
                         recent.removeAll { it.second == tapped }
@@ -129,12 +132,12 @@ private fun NovaApp() {
                 if (page == "player" && !fullScreen) {
                     PlayerActionBar(
                         platform = platform,
-                        isFavorite = favorite.contains(platform.name to activeTitle),
+                        isFavorite = favorite.contains(platform.name to activeInput),
                         isChatMode = playerChatMode,
                         onToggleChat = { playerChatMode = !playerChatMode },
                         onFullScreen = { fullScreen = true },
                         onFavorite = {
-                            val entry = platform.name to activeTitle
+                            val entry = platform.name to activeInput
                             if (favorite.contains(entry)) favorite.remove(entry) else favorite.add(0, entry)
                         }
                     )
@@ -146,7 +149,7 @@ private fun NovaApp() {
                     "home" -> HomePage(platform, { platformName = it.name }, query, { query = it }, ::search, { page = "categories" }, ::play, recent)
                     "search" -> SearchPage(platform, { platformName = it.name }, query, { query = it }, ::search)
                     "categories" -> CategoriesPage { platformName = it.name; page = "search" }
-                    "library" -> LibraryPage(recent, favorite, { p, id -> platformName = p; activeUrl = makePlayerUrl(Platform.valueOf(p), id); activeTitle = id; page = "player" })
+                    "library" -> LibraryPage(recent, favorite, { p, id -> platformName = p; activeInput = id; activeUrl = makePlayerUrl(Platform.valueOf(p), id); activeTitle = id; playerChatMode = false; fullScreen = false; page = "player" })
                     else -> SettingsPage()
                 }
                 BottomBar(page) { page = it }
@@ -180,6 +183,7 @@ private fun PlayerActionBar(
                 Text("⛶ ملء الشاشة")
             }
         }
+        Text("الجودة والتحكم بالصوت متاحان من مشغّل المنصة نفسه.", color = MUTED, fontSize = 10.sp)
         OutlinedButton(onClick = onFavorite, modifier = Modifier.fillMaxWidth()) {
             Text(if (isFavorite) "♥ تمت الإضافة إلى المفضلة" else "♡ إضافة إلى المفضلة")
         }
