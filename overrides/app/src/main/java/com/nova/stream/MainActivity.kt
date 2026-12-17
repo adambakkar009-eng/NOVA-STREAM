@@ -67,6 +67,8 @@ private fun NovaApp() {
     var query by rememberSaveable { mutableStateOf("") }
     var activeUrl by rememberSaveable { mutableStateOf("") }
     var activeTitle by rememberSaveable { mutableStateOf("") }
+    var playerChatMode by rememberSaveable { mutableStateOf(false) }
+    var fullScreen by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val preferences = remember(context) { context.getSharedPreferences("nova_stream_data", android.content.Context.MODE_PRIVATE) }
     val recent = remember(preferences) { mutableStateListOf<Pair<String, String>>().apply { addAll(readEntries(preferences.getString("recent", "[]") ?: "[]")) } }
@@ -89,6 +91,8 @@ private fun NovaApp() {
     fun play(input: String, title: String) {
         activeUrl = makePlayerUrl(platform, input)
         activeTitle = title.ifBlank { platform.label }
+        playerChatMode = false
+        fullScreen = false
         recent.removeAll { it.second == input }
         recent.add(0, platform.name to input)
         page = "player"
@@ -97,16 +101,19 @@ private fun NovaApp() {
     Surface(Modifier.fillMaxSize(), color = BG) {
         if (page == "player" || page == "browser") {
             Column(Modifier.fillMaxSize()) {
-                Row(Modifier.fillMaxWidth().background(PANEL).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("‹", color = Color.White, fontSize = 32.sp, modifier = Modifier.clickable { page = if (page == "player") "home" else "search" }.padding(end = 12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(activeTitle, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(if (page == "player") "NOVA PLAYER" else "WEB SEARCH", color = CYAN, fontSize = 9.sp, letterSpacing = 2.sp)
+                if (!fullScreen) {
+                    Row(Modifier.fillMaxWidth().background(PANEL).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("‹", color = Color.White, fontSize = 32.sp, modifier = Modifier.clickable { fullScreen = false; playerChatMode = false; page = if (page == "player") "home" else "search" }.padding(end = 12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(activeTitle, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(if (page == "player") "NOVA PLAYER" else "WEB SEARCH", color = CYAN, fontSize = 9.sp, letterSpacing = 2.sp)
+                        }
                     }
                 }
-                NovaWebView(
-                    url = activeUrl,
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    NovaWebView(
+                    url = if (page == "player" && playerChatMode) makeChatUrl(platform, activeUrl) else activeUrl,
+                    modifier = Modifier.fillMaxSize(),
                     onOpenResult = if (page == "browser") { tapped ->
                         activeUrl = makePlayerUrl(platform, tapped)
                         activeTitle = "مشاهدة • " + platform.label
@@ -114,11 +121,18 @@ private fun NovaApp() {
                         recent.add(0, platform.name to tapped)
                         page = "player"
                     } else null
-                )
-                if (page == "player") {
+                    )
+                    if (fullScreen) {
+                        Text("×", color = Color.White, fontSize = 30.sp, modifier = Modifier.align(Alignment.TopEnd).padding(12.dp).clickable { fullScreen = false })
+                    }
+                }
+                if (page == "player" && !fullScreen) {
                     PlayerActionBar(
                         platform = platform,
                         isFavorite = favorite.contains(platform.name to activeTitle),
+                        isChatMode = playerChatMode,
+                        onToggleChat = { playerChatMode = !playerChatMode },
+                        onFullScreen = { fullScreen = true },
                         onFavorite = {
                             val entry = platform.name to activeTitle
                             if (favorite.contains(entry)) favorite.remove(entry) else favorite.add(0, entry)
@@ -142,7 +156,14 @@ private fun NovaApp() {
 }
 
 @Composable
-private fun PlayerActionBar(platform: Platform, isFavorite: Boolean, onFavorite: () -> Unit) {
+private fun PlayerActionBar(
+    platform: Platform,
+    isFavorite: Boolean,
+    isChatMode: Boolean,
+    onToggleChat: () -> Unit,
+    onFullScreen: () -> Unit,
+    onFavorite: () -> Unit
+) {
     Column(Modifier.fillMaxWidth().background(PANEL).padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -150,6 +171,14 @@ private fun PlayerActionBar(platform: Platform, isFavorite: Boolean, onFavorite:
                 Text(platform.label + " • تشغيل داخل التطبيق", color = MUTED, fontSize = 10.sp)
             }
             Text("● LIVE", color = platform.tint, fontWeight = FontWeight.Black, fontSize = 11.sp)
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onToggleChat, modifier = Modifier.weight(1f)) {
+                Text(if (isChatMode) "▶ المشغّل" else "دردشة المنصة")
+            }
+            OutlinedButton(onClick = onFullScreen, modifier = Modifier.weight(1f)) {
+                Text("⛶ ملء الشاشة")
+            }
         }
         OutlinedButton(onClick = onFavorite, modifier = Modifier.fillMaxWidth()) {
             Text(if (isFavorite) "♥ تمت الإضافة إلى المفضلة" else "♡ إضافة إلى المفضلة")
@@ -397,6 +426,29 @@ private fun makePlayerUrl(platform: Platform, input: String): String {
         }
         Platform.NIMO -> {
             if (clean.startsWith("http", true)) clean else "https://www.nimo.tv/" + clean
+        }
+    }
+}
+
+
+private fun makeChatUrl(platform: Platform, playerUrl: String): String {
+    val uri = runCatching { android.net.Uri.parse(playerUrl) }.getOrNull()
+    return when (platform) {
+        Platform.KICK -> {
+            val channel = uri?.path?.trim('/')?.substringBefore('/')?.orEmpty()
+            if (channel.isNotBlank()) "https://kick.com/" + channel + "/chatroom" else "https://kick.com"
+        }
+        Platform.TWITCH -> {
+            val channel = uri?.getQueryParameter("channel").orEmpty()
+            if (channel.isNotBlank()) "https://www.twitch.tv/embed/" + channel + "/chat?parent=appassets.androidplatform.net" else "https://www.twitch.tv"
+        }
+        Platform.YOUTUBE -> {
+            val videoId = Regex("/embed/([A-Za-z0-9_-]{11})").find(playerUrl)?.groupValues?.get(1)
+            if (videoId != null) "https://www.youtube.com/live_chat?v=" + videoId + "&embed_domain=appassets.androidplatform.net" else "https://m.youtube.com"
+        }
+        Platform.NIMO -> {
+            val channel = uri?.path?.trim('/')?.substringBefore('/')?.orEmpty()
+            if (channel.isNotBlank()) "https://www.nimo.tv/" + channel else "https://www.nimo.tv"
         }
     }
 }
