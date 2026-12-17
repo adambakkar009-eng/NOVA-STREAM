@@ -94,7 +94,26 @@ private fun NovaApp() {
                         Text(if (page == "player") "NOVA PLAYER" else "WEB SEARCH", color = CYAN, fontSize = 9.sp, letterSpacing = 2.sp)
                     }
                 }
-                NovaWebView(activeUrl, Modifier.fillMaxSize())
+                NovaWebView(
+                    url = activeUrl,
+                    modifier = Modifier.fillMaxSize(),
+                    onOpenResult = if (page == "browser") { tapped ->
+                        activeUrl = makePlayerUrl(platform, tapped)
+                        activeTitle = "مشاهدة • " + platform.label
+                        recent.removeAll { it.second == tapped }
+                        recent.add(0, platform.name to tapped)
+                        page = "player"
+                    } else null
+                )
+                if (page == "player") {
+                    Row(Modifier.fillMaxWidth().background(PANEL).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("تشغيل داخل NOVA", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text(platform.label + " • مشغل مدمج", color = MUTED, fontSize = 10.sp)
+                        }
+                        Text("● LIVE", color = platform.tint, fontWeight = FontWeight.Black, fontSize = 11.sp)
+                    }
+                }
             }
         } else {
             Column(Modifier.fillMaxSize()) {
@@ -279,7 +298,7 @@ private fun RecentRow(platform: String, id: String, onClick: () -> Unit) {
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun NovaWebView(url: String, modifier: Modifier = Modifier) {
+private fun NovaWebView(url: String, modifier: Modifier = Modifier, onOpenResult: ((String) -> Unit)? = null) {
     key(url) {
         AndroidView(modifier = modifier, factory = { context ->
             WebView(context).apply {
@@ -288,7 +307,17 @@ private fun NovaWebView(url: String, modifier: Modifier = Modifier) {
                 settings.mediaPlaybackRequiresUserGesture = false
                 webChromeClient = WebChromeClient()
                 webViewClient = object : WebViewClient() {
-                    override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = false
+                    override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                        val target = request?.url?.toString() ?: return false
+                        if (onOpenResult != null && request.isForMainFrame &&
+                            (target.contains("kick.com/") || target.contains("youtube.com/watch") ||
+                             target.contains("youtu.be/") || target.contains("twitch.tv/") ||
+                             target.contains("nimo.tv/"))) {
+                            onOpenResult(target)
+                            return true
+                        }
+                        return false
+                    }
                 }
                 loadUrl(url)
             }
