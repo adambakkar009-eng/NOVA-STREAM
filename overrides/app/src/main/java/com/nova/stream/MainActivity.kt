@@ -112,7 +112,7 @@ private fun NovaApp() {
 }
 
 @Composable
-private fun HomePage(
+private fun ColumnScope.HomePage(
     selected: Platform, choose: (Platform) -> Unit, query: String, changeQuery: (String) -> Unit,
     search: () -> Unit, explore: () -> Unit, play: (String, String) -> Unit,
     recent: List<Pair<String, String>>
