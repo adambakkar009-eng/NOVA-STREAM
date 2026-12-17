@@ -106,13 +106,14 @@ private fun NovaApp() {
                     } else null
                 )
                 if (page == "player") {
-                    Row(Modifier.fillMaxWidth().background(PANEL).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("تشغيل داخل NOVA", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                            Text(platform.label + " • مشغل مدمج", color = MUTED, fontSize = 10.sp)
+                    PlayerActionBar(
+                        platform = platform,
+                        isFavorite = favorite.contains(platform.name to activeTitle),
+                        onFavorite = {
+                            val entry = platform.name to activeTitle
+                            if (favorite.contains(entry)) favorite.remove(entry) else favorite.add(0, entry)
                         }
-                        Text("● LIVE", color = platform.tint, fontWeight = FontWeight.Black, fontSize = 11.sp)
-                    }
+                    )
                 }
             }
         } else {
@@ -126,6 +127,22 @@ private fun NovaApp() {
                 }
                 BottomBar(page) { page = it }
             }
+        }
+    }
+}
+
+@Composable
+private fun PlayerActionBar(platform: Platform, isFavorite: Boolean, onFavorite: () -> Unit) {
+    Column(Modifier.fillMaxWidth().background(PANEL).padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("NOVA PLAYER", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text(platform.label + " • تشغيل داخل التطبيق", color = MUTED, fontSize = 10.sp)
+            }
+            Text("● LIVE", color = platform.tint, fontWeight = FontWeight.Black, fontSize = 11.sp)
+        }
+        OutlinedButton(onClick = onFavorite, modifier = Modifier.fillMaxWidth()) {
+            Text(if (isFavorite) "♥ تمت الإضافة إلى المفضلة" else "♡ إضافة إلى المفضلة")
         }
     }
 }
