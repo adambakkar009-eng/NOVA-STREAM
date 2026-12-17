@@ -439,7 +439,7 @@ private fun makeChatUrl(platform: Platform, playerUrl: String): String {
     val uri = runCatching { android.net.Uri.parse(playerUrl) }.getOrNull()
     return when (platform) {
         Platform.KICK -> {
-            val channel = uri?.path?.trim('/')?.substringBefore('/')?.orEmpty()
+            val channel = uri?.path.orEmpty().trim('/').substringBefore('/')
             if (channel.isNotBlank()) "https://kick.com/" + channel + "/chatroom" else "https://kick.com"
         }
         Platform.TWITCH -> {
