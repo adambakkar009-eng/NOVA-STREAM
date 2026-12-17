@@ -96,7 +96,7 @@ private fun NovaApp() {
                 }
                 NovaWebView(
                     url = activeUrl,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
                     onOpenResult = if (page == "browser") { tapped ->
                         activeUrl = makePlayerUrl(platform, tapped)
                         activeTitle = "مشاهدة • " + platform.label
