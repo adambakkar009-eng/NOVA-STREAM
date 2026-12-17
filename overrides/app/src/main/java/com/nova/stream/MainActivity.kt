@@ -1,19 +1,22 @@
 package com.nova.stream
 
-import android.content.Context
+import android.annotation.SuppressLint
 import android.os.Bundle
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.SystemBarStyle
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -27,142 +30,296 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import java.net.URLEncoder
 
-private val Bg = Color(0xFF080A12)
-private val Panel = Color(0xFF111522)
-private val Panel2 = Color(0xFF191F30)
-private val Muted = Color(0xFF8D96AA)
-private val Accent = Color(0xFF23D9F2)
-private val Purple = Color(0xFF9867FF)
+private val BG = Color(0xFF080811)
+private val PANEL = Color(0xFF151326)
+private val PURPLE = Color(0xFF8B16F9)
+private val CYAN = Color(0xFF22DDF2)
+private val MUTED = Color(0xFFAAA3C1)
+
+private enum class Platform(val label: String, val tint: Color) {
+    KICK("Kick", Color(0xFF53E13B)),
+    YOUTUBE("YouTube", Color(0xFFFF315B)),
+    TWITCH("Twitch", Color(0xFFAD55FF)),
+    NIMO("Nimo TV", Color(0xFF20D7E8))
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val bars = SystemBarStyle.dark(android.graphics.Color.rgb(8, 10, 18))
-        enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
+        enableEdgeToEdge()
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Bg, surface = Panel)) {
-                Surface(Modifier.fillMaxSize(), color = Bg) { Box(Modifier.safeDrawingPadding()) { App() } }
+            MaterialTheme(colorScheme = darkColorScheme(primary = PURPLE, background = BG, surface = PANEL)) {
+                NovaApp()
             }
         }
     }
 }
 
 @Composable
-private fun App() {
-    var playing by rememberSaveable { mutableStateOf<String?>(null) }
-    var searching by rememberSaveable { mutableStateOf<String?>(null) }
-    val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("nova", Context.MODE_PRIVATE)
-    fun play(source: Source, id: String) {
-        val entry = "${source.name}|$id"
-        val old = prefs.getString("recents", "")!!.split("\n").filter { it.isNotEmpty() && it != entry }
-        prefs.edit().putString("recents", (listOf(entry) + old).take(30).joinToString("\n")).apply()
-        playing = entry
-    }
-    val current = playing
-    val search = searching
-    when {
-        current != null -> { val (name, id) = current.split("|", limit = 2); PlayerScreen(Source.valueOf(name), id) { playing = null } }
-        search != null -> { val (name, query) = search.split("|", limit = 2); val source = Source.valueOf(name); SearchScreen(source, query, onPick = { play(source, it) }) { searching = null } }
-        else -> Home(onPlay = ::play, onSearch = { source, query -> searching = "${source.name}|$query" })
-    }
-}
-
-@Composable
-private fun Home(onPlay: (Source, String) -> Unit, onSearch: (Source, String) -> Unit) {
-    val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("nova", Context.MODE_PRIVATE)
-    var selected by rememberSaveable { mutableStateOf(Source.KICK) }
+private fun NovaApp() {
+    var page by rememberSaveable { mutableStateOf("home") }
+    var platformName by rememberSaveable { mutableStateOf(Platform.KICK.name) }
     var query by rememberSaveable { mutableStateOf("") }
-    var tab by rememberSaveable { mutableStateOf("الرئيسية") }
-    val recents = remember { prefs.getString("recents", "")!!.split("\n").filter { it.isNotEmpty() } }
-    val platforms = listOf(Source.KICK, Source.YOUTUBE, Source.TWITCH, Source.NIMO)
-    Column(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            item {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(listOf(Accent, Purple))), contentAlignment = Alignment.Center) { Text("N", color = Bg, fontWeight = FontWeight.Black, fontSize = 25.sp) }
-                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                        Text("NOVA STREAM", fontSize = 20.sp, fontWeight = FontWeight.Black, letterSpacing = 1.5.sp, color = Color.White)
-                        Text("كل بثوثك في مكان واحد", fontSize = 11.sp, color = Muted)
-                    }
-                    Surface(shape = CircleShape, color = Panel2, border = BorderStroke(1.dp, Color.White.copy(.07f))) { Text("●", color = Color(0xFF4FE39A), modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), fontSize = 12.sp) }
-                }
-            }
-            item {
-                Column(Modifier.padding(horizontal = 18.dp)) {
-                    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Brush.linearGradient(listOf(Color(0xFF20264A), Color(0xFF17182E), Color(0xFF102B3A)))).padding(20.dp)) {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("LIVE YOUR WORLD", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                            Text("اكتشف البث المباشر\nمن منصاتك المفضلة", color = Color.White, fontSize = 25.sp, lineHeight = 32.sp, fontWeight = FontWeight.ExtraBold)
-                            Text("YouTube · Kick · Twitch · Nimo TV", color = Color(0xFFB8C2D8), fontSize = 12.sp)
-                            Button(onClick = { tab = "استكشاف" }, colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Bg), shape = RoundedCornerShape(14.dp), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)) { Text("ابدأ الاستكشاف", fontWeight = FontWeight.Bold) }
-                        }
-                    }
-                }
-            }
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SectionTitle("المنصات", "اختر عالمك")
-                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        platforms.forEach { source ->
-                            val active = source == selected
-                            Surface(onClick = { selected = source }, shape = RoundedCornerShape(16.dp), color = if (active) Color(source.color).copy(alpha = .16f) else Panel, border = BorderStroke(if (active) 1.5.dp else 1.dp, if (active) Color(source.color) else Color.White.copy(.07f))) {
-                                Row(Modifier.padding(horizontal = 17.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Box(Modifier.size(8.dp).clip(CircleShape).background(Color(source.color)))
-                                    Text(source.title, color = if (active) Color.White else Muted, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            item {
-                Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SectionTitle("ابحث عن بث", "قناة أو رابط مباشر")
-                    OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("اكتب اسم القناة أو ألصق الرابط", color = Muted, fontSize = 13.sp) }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Panel, focusedContainerColor = Panel, unfocusedBorderColor = Color.White.copy(.09f), focusedBorderColor = Accent, cursorColor = Accent))
-                    Button(onClick = { if (query.isNotBlank()) onSearch(selected, query.trim()) }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Bg)) { Text("⌕   بحث في ${selected.title}", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp) }
-                    val direct = parseInput(selected, query)
-                    if (direct != null && selected != Source.YOUTUBE) TextButton(onClick = { onPlay(selected, direct) }, modifier = Modifier.align(Alignment.End)) { Text("تشغيل القناة مباشرة", color = Accent) }
-                }
-            }
-            item { SectionTitle("الوصول السريع", "ابدأ من آخر ما شاهدت") }
-            if (recents.isEmpty()) {
-                item {
-                    Box(Modifier.padding(horizontal = 18.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Panel).padding(22.dp), contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("▶", color = Accent, fontSize = 28.sp)
-                            Text("لا توجد مشاهدات بعد", color = Color.White, fontWeight = FontWeight.Bold)
-                            Text("ابحث عن قناة وابدأ المشاهدة، وستظهر هنا", color = Muted, fontSize = 12.sp)
-                        }
-                    }
-                }
-            } else {
-                items(recents.take(8)) { entry ->
-                    val (name, id) = entry.split("|", limit = 2)
-                    val source = Source.valueOf(name)
-                    Surface(onClick = { onPlay(source, id) }, modifier = Modifier.padding(horizontal = 18.dp).fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = Panel, border = BorderStroke(1.dp, Color.White.copy(.06f))) {
-                        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)).background(Color(source.color).copy(.15f)), contentAlignment = Alignment.Center) { Text(source.title.take(1), color = Color(source.color), fontWeight = FontWeight.Black, fontSize = 19.sp) }
-                            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) { Text(id, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(source.title, color = Muted, fontSize = 11.sp) }
-                            Text("▶", color = Accent, fontSize = 18.sp)
-                        }
-                    }
-                }
-            }
+    var activeUrl by rememberSaveable { mutableStateOf("") }
+    var activeTitle by rememberSaveable { mutableStateOf("") }
+    val recent = remember { mutableStateListOf<Pair<String, String>>() }
+    val favorite = remember { mutableStateListOf<Pair<String, String>>() }
+    val platform = Platform.valueOf(platformName)
+
+    fun search() {
+        if (query.isNotBlank()) {
+            activeUrl = makeSearchUrl(platform, query.trim())
+            activeTitle = "بحث " + platform.label
+            page = "browser"
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp).clip(RoundedCornerShape(22.dp)).background(Color(0xFF151A29)).padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically) {
-            listOf("الرئيسية" to "⌂", "استكشاف" to "⌕", "المكتبة" to "▤", "حسابي" to "◉").forEach { (label, icon) ->
-                val active = tab == label
-                TextButton(onClick = { tab = label }) { Column(horizontalAlignment = Alignment.CenterHorizontally) { Text(icon, color = if (active) Accent else Muted, fontSize = 20.sp); Text(label, color = if (active) Color.White else Muted, fontSize = 10.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal) } }
+    }
+    fun play(input: String, title: String) {
+        activeUrl = makePlayerUrl(platform, input)
+        activeTitle = title.ifBlank { platform.label }
+        recent.removeAll { it.second == input }
+        recent.add(0, platform.name to input)
+        page = "player"
+    }
+
+    Surface(Modifier.fillMaxSize(), color = BG) {
+        if (page == "player" || page == "browser") {
+            Column(Modifier.fillMaxSize()) {
+                Row(Modifier.fillMaxWidth().background(PANEL).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("‹", color = Color.White, fontSize = 32.sp, modifier = Modifier.clickable { page = if (page == "player") "home" else "search" }.padding(end = 12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(activeTitle, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(if (page == "player") "NOVA PLAYER" else "WEB SEARCH", color = CYAN, fontSize = 9.sp, letterSpacing = 2.sp)
+                    }
+                }
+                NovaWebView(activeUrl, Modifier.fillMaxSize())
+            }
+        } else {
+            Column(Modifier.fillMaxSize()) {
+                when (page) {
+                    "home" -> HomePage(platform, { platformName = it.name }, query, { query = it }, ::search, { page = "categories" }, ::play, recent)
+                    "search" -> SearchPage(platform, { platformName = it.name }, query, { query = it }, ::search)
+                    "categories" -> CategoriesPage { platformName = it.name; page = "search" }
+                    "library" -> LibraryPage(recent, favorite, { p, id -> platformName = p; activeUrl = makePlayerUrl(Platform.valueOf(p), id); activeTitle = id; page = "player" })
+                    else -> SettingsPage()
+                }
+                BottomBar(page) { page = it }
             }
         }
     }
 }
 
 @Composable
-private fun SectionTitle(title: String, subtitle: String) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) { Text(title, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp); Text(subtitle, color = Muted, fontSize = 11.sp) }
-        Text("•••", color = Muted, fontSize = 14.sp)
+private fun HomePage(
+    selected: Platform, choose: (Platform) -> Unit, query: String, changeQuery: (String) -> Unit,
+    search: () -> Unit, explore: () -> Unit, play: (String, String) -> Unit,
+    recent: List<Pair<String, String>>
+) {
+    LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(19.dp)) {
+        item {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 19.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(43.dp).clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(listOf(PURPLE, CYAN))), contentAlignment = Alignment.Center) { Text("▶", color = Color.White, fontSize = 22.sp) }
+                Column(Modifier.weight(1f).padding(start = 11.dp)) {
+                    Text("NOVA STREAM", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Black, letterSpacing = 1.2.sp)
+                    Text("WATCH  •  STREAM  •  ENJOY", color = MUTED, fontSize = 9.sp, letterSpacing = 1.4.sp)
+                }
+                Text("⌕", color = Color.White, fontSize = 28.sp, modifier = Modifier.clickable { explore() }.padding(8.dp))
+                Text("♧", color = Color.White, fontSize = 22.sp)
+            }
+        }
+        item {
+            Box(Modifier.padding(horizontal = 17.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Brush.linearGradient(listOf(Color(0xFF32105E), Color(0xFF17132C), Color(0xFF102D40)))).padding(20.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("NOVA STREAM", color = CYAN, fontWeight = FontWeight.Black, fontSize = 11.sp, letterSpacing = 3.sp)
+                    Text("كل بثوثك المفضلة\nفي مكان واحد", color = Color.White, fontSize = 26.sp, lineHeight = 33.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("اكتشف القنوات والبثوث المباشرة", color = Color(0xFFD2CBE6), fontSize = 12.sp)
+                    Button(onClick = explore, colors = ButtonDefaults.buttonColors(containerColor = PURPLE), shape = RoundedCornerShape(13.dp)) { Text("ابدأ المشاهدة الآن  ▶", color = Color.White, fontWeight = FontWeight.Bold) }
+                }
+            }
+        }
+        item { Heading("المنصات الرئيسية", "اختر المنصة التي تريدها") }
+        item {
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 17.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Platform.values().forEach { p ->
+                    val active = p == selected
+                    Surface(onClick = { choose(p) }, shape = RoundedCornerShape(16.dp), color = if (active) p.tint.copy(.17f) else PANEL, border = BorderStroke(if (active) 1.5.dp else 1.dp, if (active) p.tint else Color.White.copy(.07f))) {
+                        Column(Modifier.width(83.dp).padding(vertical = 13.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Box(Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background(p.tint.copy(.18f)), contentAlignment = Alignment.Center) { Text(p.label.take(1), color = p.tint, fontSize = 20.sp, fontWeight = FontWeight.Black) }
+                            Text(p.label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Heading("اكتشف البثوث", "ابحث عن قناة أو رابط مباشر")
+                OutlinedTextField(query, changeQuery, Modifier.fillMaxWidth(), placeholder = { Text("اسم القناة أو رابط البث...", color = MUTED, fontSize = 12.sp) }, singleLine = true, shape = RoundedCornerShape(15.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = PANEL, focusedContainerColor = PANEL, unfocusedBorderColor = Color.White.copy(.09f), focusedBorderColor = PURPLE, cursorColor = CYAN))
+                Button(onClick = search, Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(15.dp), colors = ButtonDefaults.buttonColors(containerColor = PURPLE)) { Text("⌕   بحث في " + selected.label, color = Color.White, fontWeight = FontWeight.Bold) }
+            }
+        }
+        item { Heading("محتوى مميز", "منصاتك في واجهة واحدة") }
+        item {
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 17.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Platform.values().forEach { p ->
+                    Surface(onClick = { choose(p) }, shape = RoundedCornerShape(18.dp), color = PANEL, border = BorderStroke(1.dp, p.tint.copy(.45f)), modifier = Modifier.width(145.dp).height(90.dp)) {
+                        Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                            Text("● LIVE", color = p.tint, fontSize = 10.sp, fontWeight = FontWeight.Black)
+                            Text(p.label, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+                        }
+                    }
+                }
+            }
+        }
+        item { Heading("تابع المشاهدة", "آخر ما فتحته") }
+        if (recent.isEmpty()) item { EmptyPanel("لا يوجد سجل مشاهدة بعد", "ابحث عن قناة لبدء المشاهدة") }
+        else items(recent.take(5)) { item -> RecentRow(item.first, item.second) { play(item.second, item.second) } }
+    }
+}
+
+@Composable
+private fun SearchPage(selected: Platform, choose: (Platform) -> Unit, query: String, change: (String) -> Unit, search: () -> Unit) {
+    Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text("البحث في NOVA STREAM", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
+        Text("اختر منصة ثم ابحث عن قناة أو الصق رابطاً", color = MUTED, fontSize = 12.sp)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Platform.values().forEach { p -> FilterChip(selected == p, { choose(p) }, label = { Text(p.label) }) }
+        }
+        OutlinedTextField(query, change, Modifier.fillMaxWidth(), placeholder = { Text("اسم القناة أو الرابط") }, singleLine = true)
+        Button(onClick = search, Modifier.fillMaxWidth()) { Text("بحث") }
+        Text("يمكنك لصق رابط القناة أو البث مباشرة.", color = MUTED, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun CategoriesPage(onChoose: (Platform) -> Unit) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+        item { Text("استكشف المنصات", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold); Text("اختر منصة لتصفح محتواها", color = MUTED, fontSize = 12.sp) }
+        items(Platform.values().toList()) { p ->
+            Surface(onClick = { onChoose(p) }, shape = RoundedCornerShape(20.dp), color = PANEL, border = BorderStroke(1.dp, p.tint.copy(.45f))) {
+                Row(Modifier.fillMaxWidth().padding(19.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(p.tint.copy(.16f)), contentAlignment = Alignment.Center) { Text(p.label.take(1), color = p.tint, fontSize = 24.sp, fontWeight = FontWeight.Black) }
+                    Column(Modifier.weight(1f).padding(start = 14.dp)) { Text(p.label, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold); Text("تصفح وابحث عن القنوات", color = MUTED, fontSize = 11.sp) }
+                    Text("›", color = p.tint, fontSize = 28.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryPage(recent: List<Pair<String, String>>, favorite: List<Pair<String, String>>, open: (String, String) -> Unit) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { Text("مكتبتي", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold); Text("المفضلة وسجل المشاهدة", color = MUTED, fontSize = 12.sp) }
+        item { Text("♥  المفضلة", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold) }
+        if (favorite.isEmpty()) item { EmptyPanel("قائمتك فارغة", "ستظهر القنوات المفضلة هنا") }
+        items(favorite) { RecentRow(it.first, it.second) { open(it.first, it.second) } }
+        item { Text("◷  سجل المشاهدة", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold) }
+        if (recent.isEmpty()) item { EmptyPanel("لا يوجد سجل بعد", "ستظهر هنا القنوات التي فتحتها") }
+        items(recent) { RecentRow(it.first, it.second) { open(it.first, it.second) } }
+    }
+}
+
+@Composable
+private fun SettingsPage() {
+    Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text("الإعدادات", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
+        Text("NOVA STREAM  •  الإصدار 0.3", color = CYAN, fontSize = 11.sp)
+        listOf("المظهر" to "الوضع الليلي", "جودة التشغيل" to "تلقائي", "اللغة" to "العربية", "الإشعارات" to "قريباً", "حول التطبيق" to "NOVA STREAM").forEach { item ->
+            Surface(shape = RoundedCornerShape(15.dp), color = PANEL) { Row(Modifier.fillMaxWidth().padding(17.dp), horizontalArrangement = Arrangement.SpaceBetween) { Text(item.first, color = Color.White, fontWeight = FontWeight.SemiBold); Text(item.second, color = MUTED, fontSize = 12.sp) } }
+        }
+    }
+}
+
+@Composable
+private fun BottomBar(page: String, navigate: (String) -> Unit) {
+    val destinations = listOf("home" to ("الرئيسية" to "⌂"), "library" to ("المكتبة" to "▣"), "search" to ("بحث" to "⌕"), "categories" to ("استكشاف" to "♡"), "settings" to ("الإعدادات" to "⚙"))
+    Row(Modifier.fillMaxWidth().background(Color(0xFF11101D)).padding(horizontal = 2.dp, vertical = 5.dp), horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically) {
+        destinations.forEach { item ->
+            TextButton(onClick = { navigate(item.first) }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(item.second.second, color = if (page == item.first) CYAN else MUTED, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                    Text(item.second.first, color = if (page == item.first) Color.White else MUTED, fontSize = 9.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Heading(title: String, subtitle: String) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 19.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) { Text(title, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold); Text(subtitle, color = MUTED, fontSize = 10.sp) }
+        Text("•••", color = PURPLE, fontSize = 15.sp)
+    }
+}
+
+@Composable
+private fun EmptyPanel(title: String, subtitle: String) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(PANEL).padding(23.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        Text("▶", color = PURPLE, fontSize = 26.sp)
+        Text(title, color = Color.White, fontWeight = FontWeight.Bold)
+        Text(subtitle, color = MUTED, fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun RecentRow(platform: String, id: String, onClick: () -> Unit) {
+    val p = runCatching { Platform.valueOf(platform) }.getOrDefault(Platform.KICK)
+    Surface(onClick = onClick, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(15.dp), color = PANEL) {
+        Row(Modifier.padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(p.tint.copy(.16f)), contentAlignment = Alignment.Center) { Text(p.label.take(1), color = p.tint, fontWeight = FontWeight.Black, fontSize = 20.sp) }
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) { Text(id, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(p.label, color = MUTED, fontSize = 10.sp) }
+            Text("▶", color = CYAN)
+        }
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun NovaWebView(url: String, modifier: Modifier = Modifier) {
+    key(url) {
+        AndroidView(modifier = modifier, factory = { context ->
+            WebView(context).apply {
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.mediaPlaybackRequiresUserGesture = false
+                webChromeClient = WebChromeClient()
+                webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = false
+                }
+                loadUrl(url)
+            }
+        })
+    }
+}
+
+private fun makeSearchUrl(platform: Platform, query: String): String {
+    val q = URLEncoder.encode(query, "UTF-8")
+    if (query.startsWith("http")) return query
+    return when (platform) {
+        Platform.KICK -> "https://kick.com/search?query=$q"
+        Platform.YOUTUBE -> "https://m.youtube.com/results?search_query=$q"
+        Platform.TWITCH -> "https://m.twitch.tv/search?term=$q"
+        Platform.NIMO -> "https://www.nimo.tv/search?keyword=$q"
+    }
+}
+
+private fun makePlayerUrl(platform: Platform, input: String): String {
+    val clean = input.trim()
+    if (clean.startsWith("http")) {
+        if (platform == Platform.YOUTUBE) {
+            val id = Regex("(?:v=|youtu\\.be/|shorts/|embed/)([A-Za-z0-9_-]{11})").find(clean)?.groupValues?.get(1)
+            if (id != null) return "https://www.youtube.com/embed/$id?autoplay=1&playsinline=1"
+        }
+        return clean
+    }
+    return when (platform) {
+        Platform.KICK -> "https://player.kick.com/$clean"
+        Platform.YOUTUBE -> "https://www.youtube.com/embed/$clean?autoplay=1&playsinline=1"
+        Platform.TWITCH -> "https://player.twitch.tv/?channel=$clean&parent=appassets.androidplatform.net"
+        Platform.NIMO -> "https://www.nimo.tv/$clean"
     }
 }
