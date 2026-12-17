@@ -31,6 +31,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.platform.LocalContext
+import org.json.JSONArray
 import java.net.URLEncoder
 
 private val BG = Color(0xFF080811)
@@ -65,8 +67,16 @@ private fun NovaApp() {
     var query by rememberSaveable { mutableStateOf("") }
     var activeUrl by rememberSaveable { mutableStateOf("") }
     var activeTitle by rememberSaveable { mutableStateOf("") }
-    val recent = remember { mutableStateListOf<Pair<String, String>>() }
-    val favorite = remember { mutableStateListOf<Pair<String, String>>() }
+    val context = LocalContext.current
+    val preferences = remember(context) { context.getSharedPreferences("nova_stream_data", android.content.Context.MODE_PRIVATE) }
+    val recent = remember(preferences) { mutableStateListOf<Pair<String, String>>().apply { addAll(readEntries(preferences.getString("recent", "[]") ?: "[]")) } }
+    val favorite = remember(preferences) { mutableStateListOf<Pair<String, String>>().apply { addAll(readEntries(preferences.getString("favorites", "[]") ?: "[]")) } }
+    LaunchedEffect(recent.toList()) {
+        preferences.edit().putString("recent", writeEntries(recent)).apply()
+    }
+    LaunchedEffect(favorite.toList()) {
+        preferences.edit().putString("favorites", writeEntries(favorite)).apply()
+    }
     val platform = Platform.valueOf(platformName)
 
     fun search() {
@@ -355,17 +365,56 @@ private fun makeSearchUrl(platform: Platform, query: String): String {
 
 private fun makePlayerUrl(platform: Platform, input: String): String {
     val clean = input.trim()
-    if (clean.startsWith("http")) {
-        if (platform == Platform.YOUTUBE) {
-            val id = Regex("(?:v=|youtu\\.be/|shorts/|embed/)([A-Za-z0-9_-]{11})").find(clean)?.groupValues?.get(1)
-            if (id != null) return "https://www.youtube.com/embed/$id?autoplay=1&playsinline=1"
-        }
-        return clean
-    }
+    val uri = runCatching { android.net.Uri.parse(clean) }.getOrNull()
+    val host = uri?.host?.lowercase().orEmpty()
+    val path = uri?.path.orEmpty().trim('/')
+
     return when (platform) {
-        Platform.KICK -> "https://player.kick.com/$clean"
-        Platform.YOUTUBE -> "https://www.youtube.com/embed/$clean?autoplay=1&playsinline=1"
-        Platform.TWITCH -> "https://player.twitch.tv/?channel=$clean&parent=appassets.androidplatform.net"
-        Platform.NIMO -> "https://www.nimo.tv/$clean"
+        Platform.KICK -> {
+            val channel = if (clean.startsWith("http", true)) {
+                path.split('/').firstOrNull().orEmpty().takeIf {
+                    it.isNotBlank() && it !in listOf("video", "videos", "categories", "clips")
+                }.orEmpty()
+            } else clean.removePrefix("@").substringBefore('/').substringBefore('?')
+            if (channel.isNotBlank()) "https://player.kick.com/" + channel else clean
+        }
+        Platform.YOUTUBE -> {
+            val videoId = when {
+                host.contains("youtu.be") -> path.substringBefore('/')
+                else -> Regex("(?:v=|/live/|/shorts/|/embed/)([A-Za-z0-9_-]{11})").find(clean)?.groupValues?.get(1)
+            }
+            when {
+                videoId != null -> "https://www.youtube.com/embed/" + videoId + "?autoplay=1&playsinline=1"
+                clean.startsWith("http", true) -> clean
+                else -> "https://www.youtube.com/embed/" + clean + "?autoplay=1&playsinline=1"
+            }
+        }
+        Platform.TWITCH -> {
+            val channel = if (clean.startsWith("http", true)) {
+                path.split('/').firstOrNull().orEmpty().takeIf { it !in listOf("videos", "directory", "downloads") }.orEmpty()
+            } else clean.removePrefix("@").substringBefore('/').substringBefore('?')
+            if (channel.isNotBlank()) "https://player.twitch.tv/?channel=" + channel + "&parent=appassets.androidplatform.net" else clean
+        }
+        Platform.NIMO -> {
+            if (clean.startsWith("http", true)) clean else "https://www.nimo.tv/" + clean
+        }
     }
+}
+
+private fun readEntries(raw: String): List<Pair<String, String>> = runCatching {
+    val array = JSONArray(raw)
+    (0 until array.length()).mapNotNull { index ->
+        val item = array.optJSONArray(index) ?: return@mapNotNull null
+        val first = item.optString(0)
+        val second = item.optString(1)
+        if (first.isBlank() || second.isBlank()) null else first to second
+    }
+}.getOrDefault(emptyList())
+
+private fun writeEntries(entries: List<Pair<String, String>>): String {
+    val array = JSONArray()
+    entries.forEach { (platform, value) ->
+        array.put(JSONArray().put(platform).put(value))
+    }
+    return array.toString()
 }
