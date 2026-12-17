@@ -451,7 +451,7 @@ private fun makeChatUrl(platform: Platform, playerUrl: String): String {
             if (videoId != null) "https://www.youtube.com/live_chat?v=" + videoId + "&embed_domain=appassets.androidplatform.net" else "https://m.youtube.com"
         }
         Platform.NIMO -> {
-            val channel = uri?.path?.trim('/')?.substringBefore('/')?.orEmpty()
+            val channel: String = (uri?.path ?: "").trim('/').substringBefore('/')
             if (channel.isNotBlank()) "https://www.nimo.tv/" + channel else "https://www.nimo.tv"
         }
     }
